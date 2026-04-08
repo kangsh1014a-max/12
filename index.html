@@ -1,0 +1,338 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>원의 넓이 시각화 도구</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;700&display=swap');
+        
+        body {
+            font-family: 'Noto Sans KR', sans-serif;
+            background-color: #f8fafc;
+        }
+
+        .slider {
+            -webkit-appearance: none;
+            width: 100%;
+            height: 8px;
+            border-radius: 5px;
+            background: #e2e8f0;
+            outline: none;
+        }
+
+        .slider::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 20px;
+            height: 20px;
+            border-radius: 50%;
+            background: #3b82f6;
+            cursor: pointer;
+            box-shadow: 0 0 5px rgba(0,0,0,0.2);
+        }
+
+        .canvas-container {
+            position: relative;
+            width: 100%;
+            max-width: 800px;
+            height: 500px;
+            margin: 0 auto;
+            background: white;
+            border-radius: 1.5rem;
+            box-shadow: 0 10px 15px -3px rgb(0 0 0 / 0.1);
+            overflow: hidden;
+            border: 1px solid #e2e8f0;
+        }
+
+        svg {
+            width: 100%;
+            height: 100%;
+        }
+
+        .sector {
+            transition: transform 0.1s ease-out;
+            stroke: rgba(0,0,0,0.05);
+            stroke-width: 0.5;
+        }
+
+        .label-text {
+            font-size: 15px;
+            font-weight: 700;
+            fill: #334155;
+            pointer-events: none;
+        }
+
+        /* 분수 표기를 위한 스타일 */
+        .fraction {
+            display: inline-flex;
+            flex-direction: column;
+            vertical-align: middle;
+            align-items: center;
+            font-size: 0.8em;
+            line-height: 1;
+            margin: 0 2px;
+        }
+        .fraction .top { border-bottom: 1.5px solid currentColor; padding: 0 2px; }
+        .fraction .bottom { padding: 0 2px; }
+
+        .btn-control {
+            transition: all 0.2s;
+        }
+        .btn-control:active {
+            transform: scale(0.95);
+        }
+    </style>
+</head>
+<body class="p-4 md:p-8">
+
+    <div class="max-w-4xl mx-auto">
+        <header class="text-center mb-6">
+            <h1 class="text-3xl font-bold text-slate-800 mb-2">원의 넓이 알아보기</h1>
+            <p class="text-slate-600 font-medium">원을 잘게 잘라 붙여서 넓이를 구하는 원리를 배워봅시다.</p>
+        </header>
+
+        <!-- Visualization Canvas -->
+        <div class="canvas-container mb-6">
+            <svg id="visualizer-svg" viewBox="0 0 800 500">
+                <g id="main-group"></g>
+                <g id="labels-group"></g>
+            </svg>
+        </div>
+
+        <!-- Controls Section -->
+        <div class="bg-white p-6 rounded-2xl shadow-md border border-slate-100 space-y-6">
+            <!-- Step Buttons -->
+            <div class="flex flex-wrap justify-center gap-3">
+                <button onclick="setTransform(0)" class="btn-control px-6 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-full font-bold shadow-sm">
+                    1. 처음 원 모양
+                </button>
+                <button onclick="animateTransform()" class="btn-control px-6 py-2 bg-blue-500 hover:bg-blue-600 text-white rounded-full font-bold shadow-md">
+                    2. 변형 과정 보기
+                </button>
+                <button onclick="setTransform(100)" class="btn-control px-6 py-2 bg-indigo-500 hover:bg-indigo-600 text-white rounded-full font-bold shadow-md">
+                    3. 직사각형 완성
+                </button>
+            </div>
+
+            <hr class="border-slate-100">
+
+            <!-- Detail Sliders -->
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-8">
+                <div>
+                    <div class="flex justify-between items-center mb-4">
+                        <label class="text-sm font-bold text-slate-700">나눌 조각 개수</label>
+                        <span id="segment-count-display" class="bg-blue-100 text-blue-700 px-3 py-1 rounded-full text-xs font-bold">16개</span>
+                    </div>
+                    <input type="range" id="segment-slider" min="4" max="256" step="2" value="16" class="slider">
+                    <div class="flex justify-between text-[10px] text-slate-400 mt-2">
+                        <span>조금 (4개)</span>
+                        <span>매우 많이 (256개)</span>
+                    </div>
+                </div>
+
+                <div>
+                    <div class="flex justify-between items-center mb-4">
+                        <label class="text-sm font-bold text-slate-700">변형 진행도</label>
+                        <span id="transform-progress-display" class="bg-indigo-100 text-indigo-700 px-3 py-1 rounded-full text-xs font-bold">0%</span>
+                    </div>
+                    <input type="range" id="transform-slider" min="0" max="100" value="0" class="slider">
+                </div>
+            </div>
+        </div>
+
+        <!-- Corrected Formula Box -->
+        <div id="formula-box" class="mt-6 p-6 bg-emerald-50 rounded-2xl border border-emerald-100 text-center opacity-0 transition-opacity duration-500 shadow-sm">
+            <p class="text-lg text-emerald-900 font-bold mb-4">
+                조각을 아주 잘게 나눌수록 완벽한 <span class="text-emerald-600">직사각형</span>이 됩니다!
+            </p>
+            <div class="inline-flex flex-wrap justify-center items-center gap-3 text-xl md:text-2xl font-bold text-slate-800">
+                <div class="bg-white border-2 border-emerald-200 px-4 py-2 rounded-xl shadow-sm">원의 넓이</div>
+                <div class="text-emerald-500">=</div>
+                <div class="bg-white border-2 border-blue-200 px-4 py-2 rounded-xl shadow-sm text-blue-600">반지름</div>
+                <div class="text-slate-400">×</div>
+                <div class="bg-white border-2 border-rose-200 px-4 py-2 rounded-xl shadow-sm text-rose-600 flex items-center gap-2">
+                    원주 × 
+                    <div class="fraction">
+                        <span class="top">1</span>
+                        <span class="bottom">2</span>
+                    </div>
+                </div>
+            </div>
+            <p class="mt-4 text-sm text-emerald-700">(직사각형의 가로 길이는 원주의 절반과 같습니다.)</p>
+        </div>
+    </div>
+
+    <script>
+        const svg = document.getElementById('visualizer-svg');
+        const mainGroup = document.getElementById('main-group');
+        const labelsGroup = document.getElementById('labels-group');
+        const segmentSlider = document.getElementById('segment-slider');
+        const transformSlider = document.getElementById('transform-slider');
+        const segmentDisplay = document.getElementById('segment-count-display');
+        const transformDisplay = document.getElementById('transform-progress-display');
+        const formulaBox = document.getElementById('formula-box');
+
+        const RADIUS = 120;
+        const CENTER_X = 400;
+        const CENTER_Y = 250;
+        
+        const COLOR_EVEN = '#BAE6FD'; // Light Blue
+        const COLOR_ODD = '#FEF08A';  // Light Yellow
+
+        let animationId = null;
+
+        function setTransform(val) {
+            cancelAnimationFrame(animationId);
+            transformSlider.value = val;
+            updateVisualization();
+        }
+
+        function animateTransform() {
+            cancelAnimationFrame(animationId);
+            let current = parseInt(transformSlider.value);
+            const target = current > 50 ? 0 : 100; // 토글 방식으로 작동
+            
+            function step() {
+                if (current < target) {
+                    current += 2;
+                    if (current > target) current = target;
+                } else {
+                    current -= 2;
+                    if (current < target) current = target;
+                }
+                
+                transformSlider.value = current;
+                updateVisualization();
+                
+                if (current !== target) {
+                    animationId = requestAnimationFrame(step);
+                }
+            }
+            animationId = requestAnimationFrame(step);
+        }
+
+        function updateVisualization() {
+            const n = parseInt(segmentSlider.value);
+            const progress = parseInt(transformSlider.value) / 100;
+            
+            segmentDisplay.innerText = `${n}개`;
+            transformDisplay.innerText = `${Math.round(progress * 100)}%`;
+
+            formulaBox.style.opacity = progress > 0.8 ? "1" : "0";
+            formulaBox.style.transform = progress > 0.8 ? "translateY(0)" : "translateY(10px)";
+
+            mainGroup.innerHTML = '';
+            labelsGroup.innerHTML = '';
+
+            const angleStep = (Math.PI * 2) / n;
+            const rectWidth = Math.PI * RADIUS; 
+            const pieceWidth = rectWidth / (n / 2); 
+
+            for (let i = 0; i < n; i++) {
+                const startAngle = i * angleStep - Math.PI / 2;
+                const midAngle = startAngle + angleStep / 2;
+                
+                let targetX, targetY, targetRotation;
+                const isEven = i % 2 === 0;
+                const pairIndex = Math.floor(i / 2);
+                const startX = CENTER_X - rectWidth / 2;
+
+                if (isEven) {
+                    targetX = startX + pairIndex * pieceWidth + pieceWidth / 2;
+                    targetY = CENTER_Y - RADIUS / 2;
+                    targetRotation = 180;
+                } else {
+                    targetX = startX + pairIndex * pieceWidth + pieceWidth;
+                    targetY = CENTER_Y + RADIUS / 2;
+                    targetRotation = 0;
+                }
+
+                const currentX = CENTER_X * (1 - progress) + targetX * progress;
+                const currentY = CENTER_Y * (1 - progress) + targetY * progress;
+                const circleRotation = (midAngle * 180 / Math.PI) + 90;
+                const currentRotation = circleRotation * (1 - progress) + targetRotation * progress;
+
+                createSector(angleStep, isEven, currentX, currentY, currentRotation);
+            }
+
+            drawLabels(progress, rectWidth);
+        }
+
+        function createSector(angleStep, isEven, x, y, rotation) {
+            const sector = document.createElementNS("http://www.w3.org/2000/svg", "path");
+            const r = RADIUS;
+            const halfAngle = angleStep / 2;
+            const x1 = r * Math.sin(-halfAngle);
+            const y1 = -r * Math.cos(-halfAngle);
+            const x2 = r * Math.sin(halfAngle);
+            const y2 = -r * Math.cos(halfAngle);
+            
+            const d = `M 0 0 L ${x1} ${y1} A ${r} ${r} 0 0 1 ${x2} ${y2} Z`;
+            
+            sector.setAttribute("d", d);
+            sector.setAttribute("fill", isEven ? COLOR_EVEN : COLOR_ODD);
+            sector.setAttribute("class", "sector");
+            sector.setAttribute("transform", `translate(${x}, ${y}) rotate(${rotation})`);
+            
+            mainGroup.appendChild(sector);
+        }
+
+        function drawLabels(progress, rectWidth) {
+            if (progress < 0.15) {
+                const rLabel = createText(CENTER_X + 45, CENTER_Y - RADIUS/2, "반지름", "label-text");
+                labelsGroup.appendChild(rLabel);
+                
+                const rLine = document.createElementNS("http://www.w3.org/2000/svg", "line");
+                rLine.setAttribute("x1", CENTER_X); rLine.setAttribute("y1", CENTER_Y);
+                rLine.setAttribute("x2", CENTER_X); rLine.setAttribute("y2", CENTER_Y - RADIUS);
+                rLine.setAttribute("stroke", "#334155");
+                rLine.setAttribute("stroke-width", "3");
+                rLine.setAttribute("stroke-dasharray", "5,5");
+                labelsGroup.appendChild(rLine);
+            } 
+            
+            if (progress > 0.85) {
+                const startX = CENTER_X - rectWidth / 2;
+                
+                // 가로/세로 길이 안내
+                const hLabel = createText(startX - 50, CENTER_Y, "반지름", "label-text text-blue-600");
+                labelsGroup.appendChild(hLabel);
+                
+                const wLabel = createText(CENTER_X, CENTER_Y + RADIUS + 40, "가로 길이 = 원주 × 1/2", "label-text text-rose-600");
+                labelsGroup.appendChild(wLabel);
+
+                // 보조선
+                drawLine(startX - 20, CENTER_Y - RADIUS/2, startX - 20, CENTER_Y + RADIUS/2, true);
+                drawLine(startX, CENTER_Y + RADIUS + 15, startX + rectWidth, CENTER_Y + RADIUS + 15, true);
+            }
+        }
+
+        function createText(x, y, str, className) {
+            const text = document.createElementNS("http://www.w3.org/2000/svg", "text");
+            text.setAttribute("x", x);
+            text.setAttribute("y", y);
+            text.setAttribute("text-anchor", "middle");
+            text.setAttribute("class", className);
+            text.textContent = str;
+            return text;
+        }
+
+        function drawLine(x1, y1, x2, y2, dashed = false) {
+            const line = document.createElementNS("http://www.w3.org/2000/svg", "line");
+            line.setAttribute("x1", x1); line.setAttribute("y1", y1);
+            line.setAttribute("x2", x2); line.setAttribute("y2", y2);
+            line.setAttribute("stroke", "#94a3b8");
+            line.setAttribute("stroke-width", "2");
+            if (dashed) line.setAttribute("stroke-dasharray", "4");
+            labelsGroup.appendChild(line);
+        }
+
+        segmentSlider.addEventListener('input', updateVisualization);
+        transformSlider.addEventListener('input', updateVisualization);
+
+        window.onload = updateVisualization;
+    </script>
+</body>
+</html>
